@@ -224,6 +224,18 @@ class StockAlertTests(LoggedInTestCase):
         self.assertEqual(self.client.get("/api/stocks/notify/").status_code, 200)
         self.assertEqual(APIClient().get("/api/stocks/notify/").status_code, 403)
 
+    def test_rows_carry_their_active_alerts(self):
+        self.login()
+        self.client.post("/api/stocks/", {"symbol": "SHOP", "market": "CA"}, format="json")
+        self.client.post("/api/stocks/", {"symbol": "AAPL", "market": "US"}, format="json")
+        self.add(target="9")
+        off = self.add(direction="above", target="15").json()["id"]
+        self.client.patch(f"/api/stocks/alerts/{off}/", {"active": False}, format="json")
+        rows = {r["symbol"]: r["alerts"] for r in self.client.get("/api/stocks/").json()}
+        self.assertEqual(rows, {"SHOP.TO": [{"direction": "below", "target": "9.000000"}], "AAPL": []})
+        self.client.post("/api/stocks/holdings/", {"symbol": "SHOP", "market": "CA", "shares": "1", "price": "5"}, format="json")
+        self.assertEqual(len(self.client.get("/api/stocks/holdings/").json()[0]["alerts"]), 1)
+
     def test_other_users_alerts_are_hidden(self):
         other = User.objects.create_user("other", password="pw")
         theirs = StockAlert.objects.create(user=other, symbol="AAPL", market="US", asset_type="stock",

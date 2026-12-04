@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { csrfHeaders } from "../lib/csrf";
 import StockDetail from "./StockDetail";
 import {
+  AlertBell,
   Badge,
   LiveStatus,
   MarketToggle,
@@ -17,6 +18,7 @@ import {
   signed,
   type AssetType,
   type Market,
+  type RowAlert,
   type RowQuote,
 } from "./shared";
 
@@ -30,6 +32,7 @@ export type StockRow = {
   position: number;
   created_at: string;
   quote: RowQuote;
+  alerts?: RowAlert[]; // switched-on price alerts; missing on a just-added row
 };
 
 const STALE_MS = 20 * 60_000; // Yahoo is normally 1-3 minutes behind; flag anything much older
@@ -302,7 +305,10 @@ export default function StockTracker({ initialRows }: { initialRows: StockRow[] 
             assetType: openRow.asset_type,
             quote: hasQuote(openRow.quote) ? openRow.quote : null,
           }}
-          onClose={() => setOpenId(null)}
+          onClose={() => {
+            setOpenId(null);
+            refresh(); // picks up alerts added or removed in the chart view
+          }}
         />
       )}
       <AddStock onAdded={added} />
@@ -385,6 +391,7 @@ export default function StockTracker({ initialRows }: { initialRows: StockRow[] 
                       >
                         <div className="flex items-center gap-2">
                           <span className="font-semibold group-hover:text-accent">{row.symbol}</span>
+                          <AlertBell alerts={row.alerts} currency={q?.currency ?? null} />
                           <Badge tone={row.asset_type === "etf" ? "accent" : "muted"}>{row.asset_type}</Badge>
                           <span className="text-xs" title={row.market === "CA" ? "Canada" : "US"}>
                             {row.market === "CA" ? "🇨🇦" : "🇺🇸"}

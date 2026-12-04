@@ -86,6 +86,22 @@ function clockTime(d: Date) {
   return d.toLocaleTimeString("en-US", { timeZone: TIME_ZONE, hour: "numeric", minute: "2-digit", second: "2-digit" });
 }
 
+// A switched-on price alert, as it arrives on a watchlist or holdings row.
+export type RowAlert = { direction: "below" | "above"; target: string };
+
+// Shown next to a symbol while it has price alerts switched on.
+export function AlertBell({ alerts, currency }: { alerts: RowAlert[] | undefined; currency: string | null }) {
+  if (!alerts?.length) return null;
+  const text = "Price alert: " + alerts.map((a) => `${a.direction} ${money(Number(a.target), currency)}`).join(", ");
+  return (
+    <span title={text} aria-label={text} role="img" className="inline-flex text-accent">
+      <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true">
+        <path d="M12 2a6 6 0 0 0-6 6v3.6l-1.7 3A1 1 0 0 0 5.2 16h13.6a1 1 0 0 0 .9-1.4L18 11.6V8a6 6 0 0 0-6-6Zm0 20a3 3 0 0 0 2.8-2H9.2A3 3 0 0 0 12 22Z" />
+      </svg>
+    </span>
+  );
+}
+
 export function Badge({ children, tone }: { children: React.ReactNode; tone: "accent" | "muted" }) {
   return (
     <span

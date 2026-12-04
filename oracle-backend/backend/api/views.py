@@ -114,12 +114,24 @@ def logout_view(request):
     return Response({"authenticated": False})
 
 
-def _with_quotes(stocks, serializer=TrackedStockSerializer):
-    """Serialize watchlist or holding rows with their live quote attached under "quote"."""
+def _with_quotes(stocks, user, serializer=TrackedStockSerializer):
+    """
+    Serialize watchlist or holding rows with their live quote attached under
+    "quote", and the user's switched-on price alerts for that symbol under
+    "alerts" ([{"direction", "target"}], for the bell on the row).
+    """
     quotes = stock_quotes.get_quotes([s.symbol for s in stocks])
+    alerts = {}
+    for symbol, direction, target in (
+        StockAlert.objects.filter(user=user, active=True)
+        .order_by('target')
+        .values_list('symbol', 'direction', 'target')
+    ):
+        alerts.setdefault(symbol, []).append({'direction': direction, 'target': str(target)})
     rows = serializer(stocks, many=True).data
     for row in rows:
         row['quote'] = quotes.get(row['symbol'])
+        row['alerts'] = alerts.get(row['symbol'], [])
     return rows
 
 
@@ -139,7 +151,7 @@ def stock_list(request):
     """
     if request.method == 'GET':
         stocks = TrackedStock.objects.filter(user=request.user).order_by('position', 'id')
-        return Response(_with_quotes(stocks))
+        return Response(_with_quotes(stocks, request.user))
 
     market = request.data.get('market')
     if market not in (TrackedStock.MARKET_CA, TrackedStock.MARKET_US):
@@ -211,7 +223,7 @@ def holding_list(request):
     """
     if request.method == 'GET':
         holdings = StockHolding.objects.filter(user=request.user).order_by('symbol', 'bought_on', 'id')
-        return Response(_with_quotes(holdings, StockHoldingSerializer))
+        return Response(_with_quotes(holdings, request.user, StockHoldingSerializer))
 
     serializer = StockHoldingSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)

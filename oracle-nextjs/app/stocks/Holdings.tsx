@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { csrfHeaders } from "../lib/csrf";
 import StockDetail, { Stat } from "./StockDetail";
 import {
+  AlertBell,
   Badge,
   LiveStatus,
   MarketToggle,
@@ -17,6 +18,7 @@ import {
   type AssetType,
   type Market,
   type Quote,
+  type RowAlert,
   type RowQuote,
 } from "./shared";
 
@@ -32,6 +34,7 @@ export type HoldingRow = {
   bought_on: string | null; // YYYY-MM-DD
   created_at: string;
   quote: RowQuote;
+  alerts?: RowAlert[]; // switched-on price alerts for this symbol
 };
 
 // All the purchases of one symbol, added up.
@@ -41,6 +44,7 @@ type Position = {
   assetType: AssetType;
   name: string | null;
   quote: Quote | null;
+  alerts: RowAlert[];
   currency: string;
   lots: HoldingRow[];
   shares: number;
@@ -71,6 +75,7 @@ function toPositions(rows: HoldingRow[]) {
         assetType: row.asset_type,
         name: quote?.name ?? row.name,
         quote,
+        alerts: row.alerts ?? [],
         currency: quote?.currency ?? (row.market === "CA" ? "CAD" : "USD"),
         lots: [],
         shares: 0,
@@ -310,7 +315,10 @@ export default function Holdings({ initialRows }: { initialRows: HoldingRow[] })
               : [],
           )}
           avgCost={openPosition.cost / openPosition.shares}
-          onClose={() => setOpenSymbol(null)}
+          onClose={() => {
+            setOpenSymbol(null);
+            refresh(); // picks up alerts added or removed in the chart view
+          }}
         >
           <PositionSummary p={openPosition} />
         </StockDetail>
@@ -475,6 +483,7 @@ export default function Holdings({ initialRows }: { initialRows: HoldingRow[] })
                       >
                         <div className="flex items-center gap-2">
                           <span className="font-semibold group-hover:text-accent">{p.symbol}</span>
+                          <AlertBell alerts={p.alerts} currency={p.currency} />
                           {/* On a phone these give way so Gain / loss fits without scrolling. */}
                           <span className="hidden items-center gap-2 sm:flex">
                             <Badge tone={p.assetType === "etf" ? "accent" : "muted"}>{p.assetType}</Badge>
