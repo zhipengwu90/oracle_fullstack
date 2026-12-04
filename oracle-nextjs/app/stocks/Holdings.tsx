@@ -309,6 +309,7 @@ export default function Holdings({ initialRows }: { initialRows: HoldingRow[] })
                 ]
               : [],
           )}
+          avgCost={openPosition.cost / openPosition.shares}
           onClose={() => setOpenSymbol(null)}
         >
           <PositionSummary p={openPosition} />

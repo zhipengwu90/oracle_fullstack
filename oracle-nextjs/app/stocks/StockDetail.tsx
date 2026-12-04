@@ -85,11 +85,13 @@ type PurchaseMark = { index: number; buys: ChartPurchase[] };
 export default function StockDetail({
   stock,
   purchases = [],
+  avgCost = null,
   children,
   onClose,
 }: {
   stock: DetailStock;
   purchases?: ChartPurchase[];
+  avgCost?: number | null; // the user's average cost per share, drawn as a line
   children?: React.ReactNode; // extra sections under the stats, e.g. the user's position
   onClose: () => void;
 }) {
@@ -226,7 +228,15 @@ export default function StockDetail({
               {loading ? "Loading chart…" : "No price history for this range."}
             </div>
           ) : (
-            <PriceChart points={points} baseline={baseline} up={up} hover={hover} onHover={setHover} marks={marks} />
+            <PriceChart
+              points={points}
+              baseline={baseline}
+              up={up}
+              hover={hover}
+              onHover={setHover}
+              marks={marks}
+              avg={avgCost === null ? null : { price: avgCost, label: `Avg ${money(avgCost, currency)}` }}
+            />
           )}
           {loading && points.length >= 2 && (
             <span className="absolute top-0 right-0 text-xs text-foreground/40">Loading…</span>
@@ -285,6 +295,7 @@ function PriceChart({
   hover,
   onHover,
   marks,
+  avg,
 }: {
   points: [number, number][];
   baseline: number | null;
@@ -292,12 +303,18 @@ function PriceChart({
   hover: number | null;
   onHover: (index: number | null) => void;
   marks: PurchaseMark[];
+  avg: { price: number; label: string } | null;
 }) {
   const id = useId();
   const boxRef = useRef<HTMLDivElement>(null);
 
   // Buy prices count toward the scale so a marker never falls off the chart.
-  const values = [...points.map((p) => p[1]), ...marks.flatMap((m) => m.buys.map((b) => b.price))];
+  // Buy prices and the average cost count toward the scale too, so they're always on the chart.
+  const values = [
+    ...points.map((p) => p[1]),
+    ...marks.flatMap((m) => m.buys.map((b) => b.price)),
+    ...(avg ? [avg.price] : []),
+  ];
   let min = Math.min(...values, baseline ?? Infinity);
   let max = Math.max(...values, baseline ?? -Infinity);
   if (max === min) {
@@ -372,6 +389,18 @@ function PriceChart({
             vectorEffect="non-scaling-stroke"
           />
         )}
+        {avg && (
+          <line
+            x1="0"
+            x2={W}
+            y1={y(avg.price)}
+            y2={y(avg.price)}
+            className="stroke-accent"
+            strokeWidth="1.5"
+            strokeDasharray="6 4"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
         <path
           d={line}
           fill="none"
@@ -410,6 +439,15 @@ function PriceChart({
             </span>
           );
         }),
+      )}
+      {/* Average cost: above the line = in profit, below = at a loss. */}
+      {avg && (
+        <span
+          className="pointer-events-none absolute left-0 -translate-y-1/2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-semibold text-background tabular-nums"
+          style={{ top: `${(y(avg.price) / H) * 100}%` }}
+        >
+          {avg.label}
+        </span>
       )}
       {/* Marks the point being read, or the latest price when not scrubbing. */}
       <div
