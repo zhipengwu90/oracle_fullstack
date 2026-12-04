@@ -193,6 +193,72 @@ def get_quotes(symbols):
         return dict(zip(symbols, pool.map(one, symbols)))
 
 
+# Chart ranges offered on a stock's detail view: our name -> (Yahoo range, interval).
+# Yahoo may coarsen the interval for long ranges (max comes back monthly).
+CHART_RANGES = {
+    "1d": ("1d", "5m"),
+    "1w": ("5d", "15m"),
+    "1m": ("1mo", "1h"),
+    "3m": ("3mo", "1d"),
+    "6m": ("6mo", "1d"),
+    "ytd": ("ytd", "1d"),
+    "1y": ("1y", "1d"),
+    "all": ("max", "1wk"),
+}
+CHART_CACHE_SECONDS = 60
+
+_chart_cache = {}
+
+
+def _fetch_chart(symbol, range_key):
+    yahoo_range, interval = CHART_RANGES[range_key]
+    data = _get_json(
+        "https://query1.finance.yahoo.com/v8/finance/chart/"
+        f"{urllib.parse.quote(symbol)}?"
+        + urllib.parse.urlencode({"range": yahoo_range, "interval": interval})
+    )
+    result = (data.get("chart") or {}).get("result")
+    if not result:
+        return None
+    meta = result[0]["meta"]
+    closes = ((result[0].get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
+    points = [
+        [t, round(c, 4)]
+        for t, c in zip(result[0].get("timestamp") or [], closes)
+        if c is not None
+    ]
+    # The dashed reference line: yesterday's close for 1D (so the chart agrees
+    # with the day's change), otherwise where the chart starts.
+    if range_key == "1d":
+        baseline = meta.get("chartPreviousClose") or meta.get("previousClose")
+    else:
+        baseline = points[0][1] if points else None
+    return {
+        "symbol": meta.get("symbol", symbol),
+        "currency": meta.get("currency"),
+        "range": range_key,
+        "baseline": baseline,
+        "points": points,
+    }
+
+
+def get_chart(symbol, range_key):
+    """Cached price history for one symbol over CHART_RANGES[range_key], or None if Yahoo doesn't know it."""
+    if range_key not in CHART_RANGES:
+        raise SymbolError(f"Range must be one of {', '.join(CHART_RANGES)}.")
+    symbol = normalize(symbol)
+    key = (symbol, range_key)
+    now = time.monotonic()
+    with _cache_lock:
+        hit = _chart_cache.get(key)
+        if hit and now - hit[0] < CHART_CACHE_SECONDS:
+            return hit[1]
+    chart = _fetch_chart(symbol, range_key)
+    with _cache_lock:
+        _chart_cache[key] = (now, chart)
+    return chart
+
+
 def lookup(symbol, market):
     """
     Resolve what the user typed into a trackable listing on `market`.

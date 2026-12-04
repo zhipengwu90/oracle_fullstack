@@ -6,8 +6,8 @@ from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from . import stock_quotes, topic_sources
-from .models import StockHolding, Topic, TrackedStock
+from . import notify, price_alerts, stock_quotes, topic_sources
+from .models import StockAlert, StockHolding, StockNotify, Topic, TrackedStock
 
 
 class LoggedInTestCase(TestCase):
@@ -122,6 +122,175 @@ class HoldingApiTests(LoggedInTestCase):
         self.assertEqual(self.client.delete(f"/api/stocks/{watched}/").status_code, 204)
         self.assertEqual(self.client.delete(f"/api/stocks/holdings/{drop}/").status_code, 204)
         self.assertEqual(list(StockHolding.objects.values_list("id", flat=True)), [keep])
+
+
+@override_settings(NTFY_TOKEN="", SITE_URL="https://example.test")
+class StockAlertTests(LoggedInTestCase):
+    QUOTES = {"SHOP.TO": fake_quote("SHOP.TO", "TOR", name="Shopify Inc."), "AAPL": fake_quote("AAPL", "NMS")}
+
+    def setUp(self):
+        super().setUp()
+        for target, fake in [("get_quote", self.QUOTES.get)]:
+            patcher = mock.patch.object(stock_quotes, target, side_effect=fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        sender = mock.patch.object(notify, "send")
+        self.send = sender.start()
+        self.addCleanup(sender.stop)
+        StockNotify.objects.create(user=self.user, ntfy_topic="tester-phone-0001")
+
+    def add(self, symbol="SHOP", direction="below", target="10.50", market="CA"):
+        return self.client.post(
+            "/api/stocks/alerts/", {"symbol": symbol, "market": market, "direction": direction, "target": target},
+            format="json",
+        )
+
+    def test_needs_login(self):
+        self.assertEqual(self.client.get("/api/stocks/alerts/").status_code, 403)
+        self.assertEqual(self.add().status_code, 403)
+
+    def test_create_list_and_validate(self):
+        self.login()
+        res = self.add()
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual((res.json()["symbol"], res.json()["direction"], res.json()["active"]), ("SHOP.TO", "below", True))
+        self.assertEqual(self.add("AAPL", "above", "12", "US").status_code, 201)
+        self.assertEqual(len(self.client.get("/api/stocks/alerts/").json()), 2)
+        self.assertEqual([a["symbol"] for a in self.client.get("/api/stocks/alerts/?symbol=aapl").json()], ["AAPL"])
+        self.assertEqual(self.add(direction="sideways").status_code, 400)
+        self.assertEqual(self.add(target="0").status_code, 400)
+        self.assertEqual(self.add(symbol="ZZZZ").status_code, 400)
+
+    def test_fires_once_then_can_be_rearmed(self):
+        self.login()
+        below = self.add(target="10.50").json()["id"]   # price is 10.0 -> hit
+        self.add(direction="above", target="11")         # not hit
+        result = price_alerts.check_alerts()
+        self.assertEqual([a.id for a in result["fired"]], [below])
+        self.assertEqual(self.send.call_count, 1)
+        self.assertEqual(self.send.call_args.args[0], "tester-phone-0001")
+        self.assertIn("SHOP.TO fell to 10.00 CAD", self.send.call_args.kwargs["title"])
+        self.assertEqual(self.send.call_args.kwargs["click"], "https://example.test/stocks")
+
+        fired = StockAlert.objects.get(pk=below)
+        self.assertFalse(fired.active)
+        self.assertEqual(fired.triggered_price, 10)
+        price_alerts.check_alerts()
+        self.assertEqual(self.send.call_count, 1)  # stays quiet once fired
+
+        res = self.client.patch(f"/api/stocks/alerts/{below}/", {"active": True}, format="json")
+        self.assertEqual((res.json()["active"], res.json()["triggered_at"]), (True, None))
+
+    def test_failed_send_is_retried_next_run(self):
+        self.login()
+        pk = self.add().json()["id"]
+        self.send.side_effect = OSError("offline")
+        self.assertEqual(price_alerts.check_alerts()["fired"], [])
+        self.assertTrue(StockAlert.objects.get(pk=pk).active)
+
+    def test_each_user_is_pushed_only_their_own_alerts(self):
+        wife = User.objects.create_user("wife", password="pw")
+        StockNotify.objects.create(user=wife, ntfy_topic="wife-phone-00001")
+        nobody = User.objects.create_user("nobody", password="pw")  # never set up a phone
+        for user, symbol in [(self.user, "SHOP.TO"), (wife, "AAPL"), (nobody, "AAPL")]:
+            StockAlert.objects.create(user=user, symbol=symbol, market="CA" if "." in symbol else "US",
+                                      asset_type="stock", direction="below", target=20)
+        result = price_alerts.check_alerts()
+        sent = sorted((c.args[0], c.kwargs["title"].split()[0]) for c in self.send.call_args_list)
+        self.assertEqual(sent, [("tester-phone-0001", "SHOP.TO"), ("wife-phone-00001", "AAPL")])
+        self.assertEqual(len(result["fired"]), 2)
+        # The user without a topic: not sent anywhere, and still waiting.
+        self.assertTrue(StockAlert.objects.get(user=nobody).active)
+
+    def test_notify_settings_are_per_user(self):
+        self.login()
+        self.assertEqual(self.client.get("/api/stocks/notify/").json(), {"ntfy_topic": "tester-phone-0001"})
+        self.assertEqual(self.client.put("/api/stocks/notify/", {"ntfy_topic": "short"}, format="json").status_code, 400)
+        self.assertEqual(
+            self.client.put("/api/stocks/notify/", {"ntfy_topic": "bad topic/with spaces"}, format="json").status_code, 400,
+        )
+        res = self.client.put("/api/stocks/notify/", {"ntfy_topic": "new-topic_ABC123"}, format="json")
+        self.assertEqual(res.json(), {"ntfy_topic": "new-topic_ABC123"})
+
+        wife = User.objects.create_user("wife", password="pw")
+        other = APIClient()
+        other.force_login(wife)
+        self.assertEqual(other.get("/api/stocks/notify/").json(), {"ntfy_topic": None})
+        other.put("/api/stocks/notify/", {"ntfy_topic": "wife-phone-00001"}, format="json")
+        self.assertEqual(StockNotify.objects.get(user=self.user).ntfy_topic, "new-topic_ABC123")
+
+        self.assertEqual(self.client.delete("/api/stocks/notify/").status_code, 204)
+        self.assertEqual(self.client.get("/api/stocks/notify/").json(), {"ntfy_topic": None})
+        self.assertEqual(self.client.get("/api/stocks/notify/").status_code, 200)
+        self.assertEqual(APIClient().get("/api/stocks/notify/").status_code, 403)
+
+    def test_other_users_alerts_are_hidden(self):
+        other = User.objects.create_user("other", password="pw")
+        theirs = StockAlert.objects.create(user=other, symbol="AAPL", market="US", asset_type="stock",
+                                           direction="below", target=1)
+        self.login()
+        self.assertEqual(self.client.get("/api/stocks/alerts/").json(), [])
+        self.assertEqual(self.client.delete(f"/api/stocks/alerts/{theirs.pk}/").status_code, 404)
+
+    def test_test_push_goes_to_own_topic(self):
+        self.login()
+        self.assertEqual(self.client.post("/api/stocks/alerts/test/").status_code, 200)
+        self.assertEqual(self.send.call_args.args[0], "tester-phone-0001")
+        self.send.side_effect = notify.NotConfigured("Set up your phone")
+        self.assertEqual(self.client.post("/api/stocks/alerts/test/").status_code, 400)
+
+
+class NotifyTests(TestCase):
+    @override_settings(NTFY_SERVER="https://ntfy.example/", NTFY_TOKEN="tok")
+    def test_posts_to_topic_with_headers(self):
+        with mock.patch("urllib.request.urlopen") as urlopen:
+            notify.send("my-topic", "Café ✓", "hello", tags=["bell"], click="https://x", priority=4)
+        req = urlopen.call_args[0][0]
+        self.assertEqual((req.full_url, req.data, req.get_method()), ("https://ntfy.example/my-topic", b"hello", "POST"))
+        self.assertEqual(req.get_header("Authorization"), "Bearer tok")
+        self.assertEqual(req.get_header("Tags"), "bell")
+        self.assertEqual(req.get_header("Title"), "Café ?")
+
+    def test_needs_topic(self):
+        with self.assertRaises(notify.NotConfigured):
+            notify.send(None, "t", "m")
+
+
+class StockChartTests(LoggedInTestCase):
+    YAHOO = {"chart": {"result": [{
+        "meta": {"symbol": "SHOP.TO", "currency": "CAD", "chartPreviousClose": 100.0},
+        "timestamp": [1, 2, 3],
+        "indicators": {"quote": [{"close": [101.0, None, 99.5]}]},
+    }]}}
+
+    def setUp(self):
+        super().setUp()
+        stock_quotes._chart_cache.clear()
+        patcher = mock.patch.object(stock_quotes, "_get_json", return_value=self.YAHOO)
+        self.get_json = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_needs_login(self):
+        self.assertEqual(self.client.get("/api/stocks/chart/?symbol=SHOP.TO").status_code, 403)
+
+    def test_one_day_uses_previous_close_and_skips_gaps(self):
+        self.login()
+        res = self.client.get("/api/stocks/chart/?symbol=shop.to&range=1d")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["baseline"], 100.0)
+        self.assertEqual(res.json()["points"], [[1, 101.0], [3, 99.5]])
+        self.assertIn("range=1d&interval=5m", self.get_json.call_args[0][0])
+
+    def test_longer_ranges_start_from_first_point(self):
+        self.login()
+        res = self.client.get("/api/stocks/chart/?symbol=SHOP.TO&range=1y")
+        self.assertEqual(res.json()["baseline"], 101.0)
+        self.assertIn("range=1y&interval=1d", self.get_json.call_args[0][0])
+
+    def test_rejects_bad_range_and_symbol(self):
+        self.login()
+        self.assertEqual(self.client.get("/api/stocks/chart/?symbol=SHOP.TO&range=2w").status_code, 400)
+        self.assertEqual(self.client.get("/api/stocks/chart/?symbol=").status_code, 400)
 
 
 class StockApiTests(LoggedInTestCase):

@@ -11,8 +11,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from . import stock_quotes
-from .models import Experience, Profile, Project, SocialLink, Skill, Stat, StockHolding, Topic, TrackedStock
+from . import notify, stock_quotes
+from .models import Experience, Profile, Project, SocialLink, Skill, Stat, StockAlert, StockHolding, StockNotify, Topic, TrackedStock
 from .topic_sources import collect_topics
 from .serializers import (
     ExperienceSerializer,
@@ -22,6 +22,7 @@ from .serializers import (
     SocialLinkSerializer,
     SkillSerializer,
     StatSerializer,
+    StockAlertSerializer,
     StockHoldingSerializer,
     TopicSerializer,
     TrackedStockSerializer,
@@ -265,6 +266,119 @@ def stock_search(request):
         return Response(stock_quotes.search(q[:50], market))
     except (OSError, ValueError) as exc:
         return Response({"error": f"Couldn't reach Yahoo Finance: {exc}"}, status=502)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def alert_list(request):
+    """
+    GET  /api/stocks/alerts/[?symbol=SHOP.TO] -> the user's price alerts, newest first.
+    POST /api/stocks/alerts/ {"symbol", "market": "CA"|"US", "direction": "below"|"above", "target": "120.50"}
+         -> create one. check_price_alerts (cron) pushes it through ntfy when reached.
+    """
+    if request.method == 'GET':
+        alerts = StockAlert.objects.filter(user=request.user).order_by('-created_at', '-id')
+        if request.query_params.get('symbol'):
+            alerts = alerts.filter(symbol=request.query_params['symbol'].strip().upper())
+        return Response(StockAlertSerializer(alerts, many=True).data)
+
+    serializer = StockAlertSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    market = request.data.get('market')
+    if market not in (TrackedStock.MARKET_CA, TrackedStock.MARKET_US):
+        return Response({"error": "Choose Canada or US."}, status=400)
+    try:
+        quote = stock_quotes.lookup(request.data.get('symbol'), market)
+    except stock_quotes.SymbolError as exc:
+        return Response({"error": str(exc)}, status=400)
+    except (OSError, ValueError) as exc:
+        return Response({"error": f"Couldn't reach Yahoo Finance: {exc}"}, status=502)
+
+    alert = serializer.save(
+        user=request.user,
+        symbol=quote['symbol'],
+        market=market,
+        asset_type=stock_quotes.ASSET_TYPES[quote['instrument_type']],
+        name=(quote['name'] or '')[:200] or None,
+    )
+    return Response(StockAlertSerializer(alert).data, status=201)
+
+
+class AlertDetailView(generics.UpdateAPIView, generics.DestroyAPIView):
+    """
+    PATCH  /api/stocks/alerts/<id>/ {"direction", "target", "active"} -> change it,
+           or {"active": true} to turn a fired alert back on.
+    DELETE /api/stocks/alerts/<id>/ -> remove it. Other users' alerts 404.
+    """
+    http_method_names = ['patch', 'delete']
+    serializer_class = StockAlertSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return StockAlert.objects.filter(user=self.request.user)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def alert_test(request):
+    """POST /api/stocks/alerts/test/ -> send a test push to the user's own topic, to check their phone."""
+    try:
+        notify.send(
+            notify.topic_for(request.user),
+            f"Test for {request.user.username}",
+            "Your price alerts will arrive like this.",
+            tags=["bell"],
+        )
+    except notify.NotConfigured as exc:
+        return Response({"error": str(exc)}, status=400)
+    except OSError as exc:
+        return Response({"error": f"Couldn't reach ntfy: {exc}"}, status=502)
+    return Response({"sent": True})
+
+
+@api_view(['GET', 'PUT', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def notify_settings(request):
+    """
+    GET    /api/stocks/notify/ -> {"ntfy_topic": "..." | null}: where this user's alerts are pushed.
+    PUT    /api/stocks/notify/ {"ntfy_topic": "stocks-..."} -> set it (12-64 letters, digits, - or _).
+    DELETE /api/stocks/notify/ -> stop pushing this user's alerts anywhere.
+    Only ever the logged-in user's own row.
+    """
+    if request.method == 'GET':
+        return Response({"ntfy_topic": notify.topic_for(request.user)})
+    if request.method == 'DELETE':
+        StockNotify.objects.filter(user=request.user).delete()
+        return Response(status=204)
+
+    topic = (request.data.get('ntfy_topic') or '').strip()
+    if not notify.TOPIC_RE.match(topic):
+        return Response(
+            {"error": "Use 12-64 letters, digits, - or _ (long and random, since anyone who knows it can read it)."},
+            status=400,
+        )
+    StockNotify.objects.update_or_create(user=request.user, defaults={'ntfy_topic': topic})
+    return Response({"ntfy_topic": topic})
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def stock_chart(request):
+    """
+    GET /api/stocks/chart/?symbol=SHOP.TO&range=1d -> price history for a
+    stock's detail chart: {symbol, currency, range, baseline, points: [[unix_seconds, close], ...]}.
+    range is one of 1d 1w 1m 3m 6m ytd 1y all (default 1d).
+    """
+    range_key = (request.query_params.get('range') or '1d').lower()
+    try:
+        chart = stock_quotes.get_chart(request.query_params.get('symbol'), range_key)
+    except stock_quotes.SymbolError as exc:
+        return Response({"error": str(exc)}, status=400)
+    except (OSError, ValueError) as exc:
+        return Response({"error": f"Couldn't reach Yahoo Finance: {exc}"}, status=502)
+    if chart is None:
+        return Response({"error": "No price history for that symbol."}, status=404)
+    return Response(chart)
 
 
 TOPICS_PAGE_SIZE = 30

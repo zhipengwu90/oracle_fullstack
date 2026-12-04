@@ -97,6 +97,59 @@ class StockHolding(models.Model):
         return f'{self.symbol} x {self.shares}'
 
 
+class StockAlert(models.Model):
+    """
+    Maps to "stock_alert" (created by sql/stocks_schema.sql): "tell me when
+    SYMBOL goes below/above TARGET". manage.py check_price_alerts (cron)
+    sends an ntfy push when it fires and switches it off; the user can turn
+    it back on. target is in the listing's currency.
+    """
+    BELOW = 'below'
+    ABOVE = 'above'
+
+    id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey('auth.User', on_delete=models.CASCADE, db_column='user_id')
+    symbol = models.CharField(max_length=20)
+    market = models.CharField(max_length=2)
+    asset_type = models.CharField(max_length=10)
+    name = models.CharField(max_length=200, blank=True, null=True)
+    direction = models.CharField(max_length=5)
+    target = models.DecimalField(max_digits=18, decimal_places=6)
+    active = models.BooleanField(default=True)
+    triggered_at = models.DateTimeField(blank=True, null=True)
+    triggered_price = models.DecimalField(max_digits=18, decimal_places=6, blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = 'stock_alert'
+
+    def is_hit(self, price):
+        if self.direction == self.BELOW:
+            return price <= self.target
+        return price >= self.target
+
+    def __str__(self):
+        return f'{self.symbol} {self.direction} {self.target}'
+
+
+class StockNotify(models.Model):
+    """
+    Maps to "stock_notify" (created by sql/stocks_schema.sql): the ntfy topic
+    a user's price alerts are pushed to. One row per user; none = no pushes.
+    """
+    user = models.OneToOneField('auth.User', on_delete=models.CASCADE, db_column='user_id', primary_key=True)
+    ntfy_topic = models.CharField(max_length=64)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = 'stock_notify'
+
+    def __str__(self):
+        return f'{self.user} -> {self.ntfy_topic}'
+
+
 # ---------------------------------------------------------------------------
 # Portfolio content. All tables created by hand via sql/portfolio_schema.sql
 # (see that file) and edited through Django Admin, not manage.py migrate -

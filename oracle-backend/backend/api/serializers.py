@@ -10,6 +10,7 @@ from .models import (
     SocialLink,
     Skill,
     Stat,
+    StockAlert,
     StockHolding,
     Tag,
     Topic,
@@ -45,6 +46,31 @@ class StockHoldingSerializer(serializers.ModelSerializer):
         if value and value > timezone.localdate():
             raise serializers.ValidationError('The purchase date is in the future.')
         return value
+
+
+class StockAlertSerializer(serializers.ModelSerializer):
+    """The client sets direction and target (and active, to re-arm); the listing comes from Yahoo."""
+    direction = serializers.ChoiceField(
+        choices=[StockAlert.BELOW, StockAlert.ABOVE],
+        error_messages={'invalid_choice': 'Choose below or above.'},
+    )
+    target = serializers.DecimalField(
+        max_digits=18, decimal_places=6, min_value=Decimal('0.000001'),
+        error_messages={'min_value': 'The price must be more than zero.', 'invalid': 'The price must be a number.'},
+    )
+
+    class Meta:
+        model = StockAlert
+        fields = ['id', 'symbol', 'market', 'asset_type', 'name', 'direction', 'target', 'active',
+                  'triggered_at', 'triggered_price', 'created_at']
+        read_only_fields = ['id', 'symbol', 'market', 'asset_type', 'name', 'triggered_at', 'triggered_price', 'created_at']
+
+    def update(self, instance, validated_data):
+        # Turning it back on (or changing it) starts fresh.
+        if validated_data.get('active', instance.active):
+            instance.triggered_at = None
+            instance.triggered_price = None
+        return super().update(instance, validated_data)
 
 
 class PublicTopicSerializer(serializers.ModelSerializer):

@@ -18,6 +18,10 @@ services:
       DB_SCHEMA: ${DB_SCHEMA:-public}
       # Optional: real-time US quotes on the Stocks page (free key, finnhub.io).
       FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}
+      # Optional: ntfy server for price alerts (each user sets their own topic on the Stocks page).
+      NTFY_SERVER: ${NTFY_SERVER:-https://ntfy.sh}
+      NTFY_TOKEN: ${NTFY_TOKEN:-}
+      SITE_URL: ${SITE_URL:-https://app.wuapp.app}
     extra_hosts:
       # Lets the container resolve the Docker host's own IP, so it can
       # reach PostgreSQL running directly on the Oracle VM (not in Docker).

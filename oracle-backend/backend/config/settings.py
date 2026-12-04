@@ -232,3 +232,13 @@ if not DEBUG:
 # Optional - without it every quote comes from Yahoo, a few minutes behind.
 # ---------------------------------------------------------------------------
 FINNHUB_API_KEY = env('FINNHUB_API_KEY', default='')
+
+# ---------------------------------------------------------------------------
+# Stocks page price alerts: pushed to phones through ntfy (ntfy.sh). Each
+# user picks their own topic on the Stocks page (table stock_notify), so
+# alerts only reach the phone of whoever set them. NTFY_TOKEN is only for a
+# protected/self-hosted server. SITE_URL is where tapping a notification goes.
+# ---------------------------------------------------------------------------
+NTFY_SERVER = env('NTFY_SERVER', default='https://ntfy.sh')
+NTFY_TOKEN = env('NTFY_TOKEN', default='')
+SITE_URL = env('SITE_URL', default='https://app.wuapp.app')

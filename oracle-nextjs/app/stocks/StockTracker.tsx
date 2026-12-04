@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { csrfHeaders } from "../lib/csrf";
+import StockDetail from "./StockDetail";
 import {
   Badge,
   LiveStatus,
@@ -178,6 +179,7 @@ export default function StockTracker({ initialRows }: { initialRows: StockRow[] 
   // Polling would snap a row back mid-drag; only touched in event handlers.
   const draggingRef = useRef(false);
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
+  const [openId, setOpenId] = useState<number | null>(null); // the stock whose chart is showing
 
   const refresh = useCallback(async () => {
     if (draggingRef.current) return;
@@ -282,6 +284,8 @@ export default function StockTracker({ initialRows }: { initialRows: StockRow[] 
     (r) => (marketFilter === "all" || r.market === marketFilter) && (typeFilter === "all" || r.asset_type === typeFilter),
   );
 
+  const openRow = rows.find((r) => r.id === openId);
+
   const chip = (active: boolean) =>
     `rounded-full border px-3 py-1 ${
       active ? "border-accent bg-accent/15 text-accent" : "border-foreground/15 text-foreground/70 hover:text-foreground"
@@ -289,6 +293,18 @@ export default function StockTracker({ initialRows }: { initialRows: StockRow[] 
 
   return (
     <div>
+      {openRow && (
+        <StockDetail
+          stock={{
+            symbol: openRow.symbol,
+            name: openRow.name,
+            market: openRow.market,
+            assetType: openRow.asset_type,
+            quote: hasQuote(openRow.quote) ? openRow.quote : null,
+          }}
+          onClose={() => setOpenId(null)}
+        />
+      )}
       <AddStock onAdded={added} />
 
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
@@ -361,17 +377,24 @@ export default function StockTracker({ initialRows }: { initialRows: StockRow[] 
                       </button>
                     </td>
                     <td className="py-3 pr-3">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold">{row.symbol}</span>
-                        <Badge tone={row.asset_type === "etf" ? "accent" : "muted"}>{row.asset_type}</Badge>
-                        <span className="text-xs" title={row.market === "CA" ? "Canada" : "US"}>
-                          {row.market === "CA" ? "🇨🇦" : "🇺🇸"}
-                        </span>
-                      </div>
-                      <div className="max-w-56 truncate text-xs text-foreground/60 sm:max-w-xs">
-                        {q?.name ?? row.name}
-                        {q?.exchange_name && <span className="text-foreground/40"> · {q.exchange_name}</span>}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setOpenId(row.id)}
+                        aria-label={`Show ${row.symbol} chart`}
+                        className="group block text-left"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold group-hover:text-accent">{row.symbol}</span>
+                          <Badge tone={row.asset_type === "etf" ? "accent" : "muted"}>{row.asset_type}</Badge>
+                          <span className="text-xs" title={row.market === "CA" ? "Canada" : "US"}>
+                            {row.market === "CA" ? "🇨🇦" : "🇺🇸"}
+                          </span>
+                        </div>
+                        <div className="max-w-56 truncate text-xs text-foreground/60 sm:max-w-xs">
+                          {q?.name ?? row.name}
+                          {q?.exchange_name && <span className="text-foreground/40"> · {q.exchange_name}</span>}
+                        </div>
+                      </button>
                     </td>
                     {q ? (
                       <>

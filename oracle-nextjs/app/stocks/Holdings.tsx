@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { csrfHeaders } from "../lib/csrf";
+import StockDetail, { Stat } from "./StockDetail";
 import {
   Badge,
   LiveStatus,
@@ -122,6 +123,55 @@ function boughtDate(value: string | null) {
   });
 }
 
+// The user's own stake, shown under the chart when a holding is opened.
+function PositionSummary({ p }: { p: Position }) {
+  const price = p.quote?.price ?? null;
+  const today = p.quote?.change != null ? p.shares * p.quote.change : null;
+  const lots = [...p.lots].sort((a, b) => (b.bought_on ?? "").localeCompare(a.bought_on ?? ""));
+  return (
+    <section className="mt-8 border-t border-foreground/10 pt-5">
+      <h3 className="mb-3 font-bold">Your position</h3>
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm tabular-nums">
+        <Stat label="Shares" value={shareCount(p.shares)} />
+        <Stat label="Avg cost" value={money(p.cost / p.shares, p.currency)} />
+        <Stat label="Market value" value={money(p.value, p.currency)} />
+        <Stat label="Total cost" value={money(p.cost, p.currency)} />
+        <Stat
+          label="Total return"
+          value={<GainLoss gain={p.value === null ? null : p.value - p.cost} cost={p.cost} currency={p.currency} />}
+        />
+        <Stat
+          label="Today's return"
+          value={
+            today === null ? "—" : <span className={changeColor(today)}>{signedMoney(today, p.currency)}</span>
+          }
+        />
+      </dl>
+
+      <h4 className="mt-6 mb-2 text-xs font-medium text-foreground/50 uppercase">
+        {p.lots.length} {p.lots.length === 1 ? "purchase" : "purchases"}
+      </h4>
+      <ul className="divide-y divide-foreground/10 rounded-md bg-foreground/5 text-sm tabular-nums">
+        {lots.map((lot) => {
+          const shares = Number(lot.shares);
+          const cost = shares * Number(lot.price);
+          return (
+            <li key={lot.id} className="flex items-center gap-3 px-3 py-2">
+              <span className="w-24 shrink-0 text-xs text-foreground/60">{boughtDate(lot.bought_on)}</span>
+              <span className="min-w-0 flex-1">
+                {shareCount(shares)} @ {money(Number(lot.price), p.currency)}
+              </span>
+              <span className="text-right whitespace-nowrap">
+                <GainLoss gain={price === null ? null : shares * price - cost} cost={cost} currency={p.currency} />
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function GainLoss({ gain, cost, currency }: { gain: number | null; cost: number; currency: string }) {
   if (gain === null) return <span className="text-foreground/40">—</span>;
   return (
@@ -141,6 +191,7 @@ export default function Holdings({ initialRows }: { initialRows: HoldingRow[] })
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [openSymbol, setOpenSymbol] = useState<string | null>(null); // the stock whose chart is showing
   const [refreshing, setRefreshing] = useState(false);
   const [updatedAt, setUpdatedAt] = useState(() => new Date());
   const [error, setError] = useState<string | null>(null);
@@ -234,9 +285,35 @@ export default function Holdings({ initialRows }: { initialRows: HoldingRow[] })
   const positions = toPositions(rows);
   const totals = toTotals(positions);
   const unpriced = positions.filter((p) => p.value === null);
+  const openPosition = positions.find((p) => p.symbol === openSymbol);
 
   return (
     <div>
+      {openPosition && (
+        <StockDetail
+          stock={{
+            symbol: openPosition.symbol,
+            name: openPosition.name,
+            market: openPosition.market,
+            assetType: openPosition.assetType,
+            quote: openPosition.quote,
+          }}
+          purchases={openPosition.lots.flatMap((lot) =>
+            lot.bought_on
+              ? [
+                  {
+                    date: lot.bought_on,
+                    price: Number(lot.price),
+                    label: `Bought ${shareCount(Number(lot.shares))} @ ${money(Number(lot.price), openPosition.currency)}`,
+                  },
+                ]
+              : [],
+          )}
+          onClose={() => setOpenSymbol(null)}
+        >
+          <PositionSummary p={openPosition} />
+        </StockDetail>
+      )}
       <form ref={formRef} onSubmit={save} className="mb-8 rounded-lg border border-foreground/10 p-4">
         {draft.id !== null ? (
           <p className="mb-3 text-sm font-medium">Editing a purchase of {draft.symbol}</p>
@@ -389,21 +466,28 @@ export default function Holdings({ initialRows }: { initialRows: HoldingRow[] })
                       </button>
                     </td>
                     <td className="py-3 pr-3">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold">{p.symbol}</span>
-                        {/* On a phone these give way so Gain / loss fits without scrolling. */}
-                        <span className="hidden items-center gap-2 sm:flex">
-                          <Badge tone={p.assetType === "etf" ? "accent" : "muted"}>{p.assetType}</Badge>
-                          <span className="text-xs" title={p.market === "CA" ? "Canada" : "US"}>
-                            {p.market === "CA" ? "🇨🇦" : "🇺🇸"}
+                      <button
+                        type="button"
+                        onClick={() => setOpenSymbol(p.symbol)}
+                        aria-label={`Show ${p.symbol} chart`}
+                        className="group block text-left"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold group-hover:text-accent">{p.symbol}</span>
+                          {/* On a phone these give way so Gain / loss fits without scrolling. */}
+                          <span className="hidden items-center gap-2 sm:flex">
+                            <Badge tone={p.assetType === "etf" ? "accent" : "muted"}>{p.assetType}</Badge>
+                            <span className="text-xs" title={p.market === "CA" ? "Canada" : "US"}>
+                              {p.market === "CA" ? "🇨🇦" : "🇺🇸"}
+                            </span>
                           </span>
-                        </span>
-                      </div>
-                      <div className="max-w-28 truncate text-xs text-foreground/60 sm:max-w-xs">
-                        {p.name}
-                        {" · "}
-                        {p.lots.length} {p.lots.length === 1 ? "purchase" : "purchases"}
-                      </div>
+                        </div>
+                        <div className="max-w-28 truncate text-xs text-foreground/60 sm:max-w-xs">
+                          {p.name}
+                          {" · "}
+                          {p.lots.length} {p.lots.length === 1 ? "purchase" : "purchases"}
+                        </div>
+                      </button>
                     </td>
                     <td className="hidden py-3 pr-3 text-right tabular-nums sm:table-cell">{shareCount(p.shares)}</td>
                     <td className="hidden py-3 pr-3 text-right whitespace-nowrap tabular-nums sm:table-cell">
