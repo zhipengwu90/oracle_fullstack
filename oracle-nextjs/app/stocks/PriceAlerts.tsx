@@ -71,7 +71,7 @@ function PhoneSetup({ onError }: { onError: (message: string | null) => void }) 
   if (saved && !editing) {
     return (
       <p className="mb-3 text-xs text-foreground/50">
-        Your alerts go to your ntfy topic <code className="text-foreground/70">{saved}</code> ·{" "}
+        Your alerts go to your ntfy topic <code className="break-all text-foreground/70">{saved}</code> ·{" "}
         <button
           type="button"
           onClick={() => {
@@ -112,18 +112,18 @@ function PhoneSetup({ onError }: { onError: (message: string | null) => void }) 
           aria-label="Your ntfy topic"
           spellCheck={false}
           autoCapitalize="off"
-          className={`font-mono ${inputClass}`}
+          className={`min-w-0 flex-1 font-mono ${inputClass}`}
         />
         <button
           type="button"
           onClick={() => navigator.clipboard?.writeText(draft.trim())}
-          className="rounded-md border border-foreground/20 px-3 text-xs text-foreground/70 hover:text-foreground"
+          className="shrink-0 rounded-md border border-foreground/20 px-3 text-xs text-foreground/70 hover:text-foreground"
         >
           Copy
         </button>
         <button
           type="submit"
-          className="rounded-md bg-foreground px-4 py-2 font-medium text-background hover:opacity-80"
+          className="shrink-0 rounded-md bg-foreground px-4 py-2 font-medium text-background hover:opacity-80"
         >
           Save
         </button>
@@ -255,24 +255,29 @@ export default function PriceAlerts({
 
       <PhoneSetup onError={setError} />
 
-      <form onSubmit={add} className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-foreground/70">Notify me when it goes</span>
-        <div className="flex rounded-md border border-foreground/20 p-0.5" role="group" aria-label="Direction">
-          {(["below", "above"] as const).map((d) => (
-            <button
-              key={d}
-              type="button"
-              onClick={() => setDirection(d)}
-              aria-pressed={direction === d}
-              className={`rounded px-3 py-1 ${
-                direction === d ? "bg-accent/15 font-medium text-accent" : "text-foreground/70 hover:text-foreground"
-              }`}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
-        <div className="flex min-w-0 flex-1 gap-2">
+      {/* Phones: the sentence on its own line, then toggle + price + Add in one row that fits. */}
+      <form onSubmit={add} className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center">
+        <span className="shrink-0 text-foreground/70">Notify me when it goes</span>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div
+            className="flex shrink-0 rounded-md border border-foreground/20 p-0.5"
+            role="group"
+            aria-label="Direction"
+          >
+            {(["below", "above"] as const).map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setDirection(d)}
+                aria-pressed={direction === d}
+                className={`rounded px-3 py-1 ${
+                  direction === d ? "bg-accent/15 font-medium text-accent" : "text-foreground/70 hover:text-foreground"
+                }`}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
           <input
             type="number"
             inputMode="decimal"
@@ -283,12 +288,12 @@ export default function PriceAlerts({
             onChange={(e) => setTarget(e.target.value)}
             placeholder={price !== null ? price.toFixed(2) : "Price"}
             aria-label={`Alert price in ${currency ?? "the listing's currency"}`}
-            className={`min-w-24 ${inputClass}`}
+            className={`min-w-0 flex-1 ${inputClass}`}
           />
           <button
             type="submit"
             disabled={saving || !(t > 0)}
-            className="rounded-md bg-foreground px-4 py-2 font-medium text-background hover:opacity-80 disabled:opacity-40"
+            className="shrink-0 rounded-md bg-foreground px-4 py-2 font-medium text-background hover:opacity-80 disabled:opacity-40"
           >
             {saving ? "Adding…" : "Add"}
           </button>
