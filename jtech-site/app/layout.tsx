@@ -1,8 +1,15 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Geist_Mono, Instrument_Serif, Inter } from "next/font/google";
+import Effects from "./components/Effects";
 import "./globals.css";
 
-const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
+const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
+const instrument = Instrument_Serif({
+  variable: "--font-instrument",
+  subsets: ["latin"],
+  weight: "400",
+  style: "italic",
+});
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 const description =
@@ -21,13 +28,33 @@ export const metadata: Metadata = {
   },
 };
 
+export const viewport: Viewport = {
+  themeColor: "#000000",
+  colorScheme: "dark",
+};
+
+// Marks the page as JS-enabled before first paint, so scroll reveals can
+// start hidden. If the app bundle never runs, everything is released after
+// a few seconds anyway.
+const REVEAL_INIT = `document.documentElement.classList.add("js");
+setTimeout(function(){document.querySelectorAll(".reveal").forEach(function(e){e.classList.add("is-visible")})},4000);`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${inter.variable} ${instrument.variable} ${geistMono.variable}`}
+      style={{ background: "#000" }}
+      suppressHydrationWarning
     >
-      <body className="flex min-h-full flex-col">{children}</body>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: REVEAL_INIT }} />
+      </head>
+      <body className="min-h-dvh bg-black text-white" style={{ background: "#000", color: "#fff" }}>
+        <div className="grain" aria-hidden="true" />
+        {children}
+        <Effects />
+      </body>
     </html>
   );
 }

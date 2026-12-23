@@ -1,5 +1,5 @@
 // The app catalogue shown on the home page. Edit this file to add an app,
-// change a status, or add a link once an app is on the App Store.
+// change a status, or add links (website, App Store) as they go live.
 //
 // icon: a file in public/apps/. Leave it out to show a coloured monogram.
 
@@ -16,7 +16,7 @@ export type AppEntry = {
   icon?: string;
   /** Monogram colours, used only when there's no icon. */
   monogram?: [string, string];
-  link?: { label: string; href: string };
+  links?: { label: string; href: string }[];
 };
 
 export const apps: AppEntry[] = [
@@ -39,10 +39,10 @@ export const apps: AppEntry[] = [
     platforms: ["iPhone"],
     status: "Available",
     icon: "/apps/receipt-tracker.png",
-    link: {
-      label: "App Store",
-      href: "https://apps.apple.com/app/receipt-tracker/id6754727047",
-    },
+    links: [
+      { label: "Website", href: "https://receipttracker.jtechlabs.ca/" },
+      { label: "App Store", href: "https://apps.apple.com/app/receipt-tracker/id6754727047" },
+    ],
   },
   {
     name: "SnipShelf",
@@ -51,9 +51,12 @@ export const apps: AppEntry[] = [
       "A home for the code you reuse, with syntax highlighting, Markdown notes and iCloud sync across Mac, iPad and iPhone. An encrypted vault keeps API keys and tokens safe on the device.",
     ai: "Apple's on-device model suggests a title, summary and tags for each snippet and detects its language.",
     platforms: ["Mac", "iPad", "iPhone"],
-    status: "Coming soon",
+    status: "Available",
     icon: "/apps/snipshelf.png",
-    link: { label: "Website", href: "https://snipshelf-six.vercel.app" },
+    links: [
+      { label: "Website", href: "https://snipshelf.jtechlabs.ca/" },
+      { label: "App Store", href: "https://apps.apple.com/us/app/snipshelf-code-snippets/id6838773711" },
+    ],
   },
   {
     name: "Motion Party",
@@ -62,8 +65,12 @@ export const apps: AppEntry[] = [
       "41 games for ages 4 to 8 where your body is the controller: jump, reach, dance and learn. Two players can play side by side on iPad. No ads and no subscription.",
     ai: "On-device body-pose detection follows every jump and wave through the front camera.",
     platforms: ["iPhone", "iPad"],
-    status: "Coming soon",
+    status: "Available",
     icon: "/apps/motion-party.png",
+    links: [
+      { label: "Website", href: "https://motionparty.jtechlabs.ca/" },
+      { label: "App Store", href: "https://apps.apple.com/us/app/motion-party-camera-games/id6836651197" },
+    ],
   },
   {
     name: "Mantel",
@@ -72,9 +79,12 @@ export const apps: AppEntry[] = [
       "Give a spare iPad a second life. Mantel plays your albums as a slideshow with an elegant clock on top, and dims at night. Free, with no ads and no tracking.",
     ai: "On-device face detection crops each photo so the people in it stay in frame.",
     platforms: ["iPad"],
-    status: "Coming soon",
+    status: "Available",
     icon: "/apps/mantel.png",
-    link: { label: "Website", href: "https://mantel-taupe.vercel.app" },
+    links: [
+      { label: "Website", href: "https://mantel.jtechlabs.ca/" },
+      { label: "App Store", href: "https://apps.apple.com/us/app/mantel-photo-frame-clock/id6838188092" },
+    ],
   },
   {
     name: "Screenshot Inbox",
